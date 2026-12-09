@@ -1,6 +1,5 @@
 {
   "common": {
-    "appName": "HHHOJ",
     "tagline": "Illuminate Our Paths",
     "search": "Search",
     "submit": "Submit",
@@ -296,9 +295,6 @@
   "footer": {
     "slogan": "Code as a candle, lighting the dusk.",
     "docs": "Docs",
-    "github": "GitHub",
-    "api": "API",
-    "style": "Interface style guide",
     "ranklist": "Ranklist",
     "announcements": "Announcements",
     "copyright": "© 2026 HHHOJ · Interface ported from the Twilight design language"

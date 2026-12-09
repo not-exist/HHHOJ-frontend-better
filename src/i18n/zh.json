@@ -1,6 +1,5 @@
 {
   "common": {
-    "appName": "HHHOJ",
     "tagline": "点亮算法之路",
     "search": "搜索",
     "submit": "提交",
@@ -296,9 +295,6 @@
   "footer": {
     "slogan": "以代码为烛，照亮暮色。",
     "docs": "文档",
-    "github": "GitHub",
-    "api": "API",
-    "style": "界面风格指南",
     "ranklist": "排行榜",
     "announcements": "公告",
     "copyright": "© 2026 HHHOJ · 界面移植自 Twilight 设计语言"
