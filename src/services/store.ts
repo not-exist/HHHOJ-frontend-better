@@ -146,6 +146,8 @@ export const VERDICT_COLOR: Record<Verdict, { c: string; g: string }> = {
   MemoryLimitExceeded: { c: 'var(--v-mle)', g: 'var(--v-mle-glow)' },
   RuntimeError: { c: 'var(--v-re)', g: 'var(--v-re-glow)' },
   CompileError: { c: 'var(--v-ce)', g: 'var(--v-ce-glow)' },
+  JudgementFailed: { c: 'var(--v-re)', g: 'var(--v-re-glow)' },
+  Cancelled: { c: 'var(--v-ce)', g: 'var(--v-ce-glow)' },
   Judging: { c: 'var(--v-wait)', g: 'var(--v-wait-glow)' },
   Pending: { c: 'var(--v-wait)', g: 'var(--v-wait-glow)' },
 }

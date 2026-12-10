@@ -101,6 +101,12 @@ export default function ContestDetail({ initialTab = 'announcements' }: { initia
                 </div>
               </>
             )}
+            {contest.phase === 'pending_publish' && (
+              <>
+                <div className="small faint">{t('contests.pendingPublish')}</div>
+                <button className="btn btn-sm btn-ghost" style={{ marginTop: '0.6rem' }} onClick={() => setTab('standings')}>{t('contests.tabStandings')}</button>
+              </>
+            )}
             {contest.phase === 'finished' && (
               <>
                 <div className="small faint">{t('contests.ended')}</div>

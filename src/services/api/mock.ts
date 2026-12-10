@@ -22,7 +22,10 @@ import { loadJSON, saveJSON } from '@/services/persist'
 import type {
   ApiClient,
   ContestDetailData,
+  ContestListData,
   CreateSubmissionInput,
+  CustomTestStatus,
+  SubmissionPartInput,
   RegisterInput,
   SessionUser,
   SubmissionListParams,
@@ -146,9 +149,16 @@ export const mockApi: ApiClient = {
     return problem ? mockProblem(problem) : undefined
   },
 
-  async contests(): Promise<Contest[]> {
+  async contests(): Promise<ContestListData> {
     await delay()
-    return CONTESTS.map(mockContest)
+    const items = CONTESTS.map(mockContest)
+    return {
+      items,
+      active: { items: items.filter((c) => c.phase !== 'finished'), total: items.filter((c) => c.phase !== 'finished').length },
+      finished: { items: items.filter((c) => c.phase === 'finished'), total: items.filter((c) => c.phase === 'finished').length },
+      countdown: null,
+      viewer: { admin: false, canCreate: false },
+    }
   },
 
   async contest(id: number): Promise<ContestDetailData> {
@@ -248,14 +258,25 @@ export const mockApi: ApiClient = {
   },
 
   async createSubmission(input: CreateSubmissionInput): Promise<number> {
+    const source = input.parts?.find((part) => part.type === 'source code')
     const sub = submissionStore.submit({
       problemId: input.problemId,
       userName: demoUser() ?? 'guest',
-      language: input.language as Language,
-      code: input.code,
+      language: (source?.language ?? input.language) as Language,
+      code: source?.editor ?? input.code,
       contestId: input.contestId ?? undefined,
     })
     return sub.id
+  },
+
+  async createCustomTest(_input: { problemId: number; parts: SubmissionPartInput[]; contestId?: number | null }): Promise<number> {
+    await delay()
+    return 1
+  },
+
+  async customTestStatus(_problemId: number, _testId: number): Promise<CustomTestStatus> {
+    await delay()
+    return { judged: true, status: 'Judged', result: null }
   },
 
   async submissionStatus(ids: number[]): Promise<SubmissionStatus[]> {

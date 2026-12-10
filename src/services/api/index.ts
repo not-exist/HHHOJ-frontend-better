@@ -40,12 +40,17 @@ export { ApiError, isAuthError } from './http'
 export type {
   ApiClient,
   ContestDetailData,
+  ContestListData,
+  ContestQuestion,
   CreateSubmissionInput,
+  CustomTestStatus,
+  SubmissionPartInput,
   RegisterInput,
   SessionUser,
   SubmissionListParams,
   SubmissionPage,
   SubmissionStatus,
+  SubmissionStatusFilter,
   UserCard,
   UserProfileData,
 } from './types'

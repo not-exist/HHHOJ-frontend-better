@@ -15,8 +15,17 @@ import { pick, fmtShortTime } from '@/utils/i18nContent'
 import { ratingTier, RATING_VARS, avatarStyle } from '@/utils/user'
 import type { CSSProperties } from 'react'
 import type { RanklistRow } from '@/types'
+import type { ContestListData } from '@/services/api/types'
 
 /* ---------- Banner：Ken Burns 渐变壁纸轮播（明暗两套气质） ---------- */
+const EMPTY_CONTESTS: ContestListData = {
+  items: [],
+  active: { items: [], total: 0 },
+  finished: { items: [], total: 0 },
+  countdown: null,
+  viewer: { admin: false, canCreate: false },
+}
+
 const SLIDES: ((h: number, dark: boolean) => CSSProperties)[] = [
   (h, dark) => ({
     '--bw-base': dark ? `hsl(${h} 45% 10%)` : `hsl(${h} 75% 86%)`,
@@ -166,12 +175,12 @@ export default function Home() {
   const navigate = useNavigate()
   const home = useApi(() => api.home(), [])
   const contests = useApi(
-    () => (user ? api.contests() : Promise.resolve([])),
+    () => (user ? api.contests() : Promise.resolve(EMPTY_CONTESTS)),
     [user?.name],
   )
 
   const upcoming = useMemo(
-    () => contests.data?.filter((c) => c.phase !== 'finished').sort((a, b) => a.startAt - b.startAt).slice(0, 3) ?? [],
+    () => contests.data?.items.filter((c) => c.phase !== 'finished').sort((a, b) => a.startAt - b.startAt).slice(0, 3) ?? [],
     [contests.data],
   )
 
@@ -275,6 +284,8 @@ export default function Home() {
                       <b style={{ fontSize: '0.9rem' }}>{pick(c.title, c.titleEn)}</b>
                       {c.phase === 'running' ? (
                         <span className="badge" style={{ color: 'var(--v-acced)', background: 'var(--v-acced-glow)' }}>{t('home.liveNow')}</span>
+                      ) : c.phase === 'pending_publish' ? (
+                        <span className="badge" style={{ color: 'var(--v-tle)', background: 'var(--v-tle-glow)' }}>{t('contests.pendingPublish')}</span>
                       ) : (
                         <span className="small faint mono">{fmtShortTime(c.startAt)}</span>
                       )}

@@ -171,6 +171,23 @@ describe('realApi.problem', () => {
     expect(problem?.contestId).toBeNull()
     expect(problem?.contestTitle).toBeNull()
   })
+
+  it('maps contest context and the latest custom-test fields', async () => {
+    stubRoutes(() => ok(detail({
+      contest: { id: 3, title: 'AFC round', cur_progress: 'in_progress', contest_type: 'AFC' },
+      custom_test_requirement: [{ name: 'input', type: 'text', file_name: 'input.txt', field: 'input' }],
+      custom_test: { id: 19, judged: false, status: 'Judging', result: null },
+    })))
+
+    const problem = await realApi.problem(9)
+
+    expect(problem).toMatchObject({
+      contestRule: 'AFC',
+      contestPhase: 'running',
+      customTestRequirement: [{ name: 'input', field: 'input' }],
+      customTest: { id: 19, judged: false, status: 'Judging' },
+    })
+  })
 })
 
 describe('realApi.submissions', () => {
@@ -184,12 +201,14 @@ describe('realApi.submissions', () => {
       rawSubmission(6, { status: 'Judged', result_error: null, score: null }),
       rawSubmission(7, { status: 'Judged', score: 100 }),
       rawSubmission(8, { status: 'Judged', score: 50 }),
+      rawSubmission(9, { status: 'Judged', result_error: 'Judgement Failed', score: null }),
+      rawSubmission(10, { status: 'Cancelled', score: 0 }),
     ]
-    stubRoutes(() => ok({ items, total: 8 }))
+    stubRoutes(() => ok({ items, total: 10 }))
 
     const page = await realApi.submissions()
 
-    expect(page.total).toBe(8)
+    expect(page.total).toBe(10)
     expect(page.items.map((s) => s.verdict)).toEqual([
       'Pending',
       'Judging',
@@ -199,6 +218,8 @@ describe('realApi.submissions', () => {
       'CompileError',
       'Accepted',
       'WrongAnswer',
+      'JudgementFailed',
+      'Cancelled',
     ])
   })
 
@@ -242,6 +263,77 @@ describe('realApi.submissions', () => {
     expect(page.items[0].score).toBe(0)
   })
 
+  it('serializes latest multi-part submission fields and contest context', async () => {
+    const { mock, calls } = stubRoutes(() => ok({ submission_id: 8 }))
+    const file = new File(['input'], 'input.txt', { type: 'text/plain' })
+
+    await realApi.createSubmission({
+      problemId: 9,
+      itemName: 'answer',
+      language: 'C++23',
+      code: '',
+      contestId: 3,
+      parts: [
+        { name: 'answer', type: 'source code', editor: 'int main() {}', language: 'C++23' },
+        { name: 'input', type: 'text', field: 'input', file },
+      ],
+    })
+
+    expect(calls[0]).toBe('/api/problems/9/submissions?contest_id=3')
+    const init = mock.mock.calls[0]?.[1] as RequestInit
+    const form = init.body as FormData
+    expect(form.get('answer_answer_upload_type')).toBe('editor')
+    expect(form.get('answer_answer_language')).toBe('C++23')
+    expect(form.get('input_upload_type')).toBe('file')
+    expect((form.get('input_file') as File).name).toBe('input.txt')
+  })
+
+  it('posts custom tests using the upstream input field and polls the result', async () => {
+    const { calls } = stubRoutes((url) => {
+      if (url.pathname.endsWith('/custom-tests')) return ok({ custom_test_id: 19 })
+      return ok({ judged: true, status: 'Judged', result: { details: '<tests />' } })
+    })
+
+    const testId = await realApi.createCustomTest({
+      problemId: 9,
+      contestId: 3,
+      parts: [{ name: 'input', type: 'text', field: 'input', editor: '1 2' }],
+    })
+    const status = await realApi.customTestStatus(9, testId)
+
+    expect(testId).toBe(19)
+    expect(calls[0]).toBe('/api/problems/9/custom-tests?contest_id=3')
+    expect(calls[1]).toBe('/api/problems/9/custom-tests/19')
+    expect(status).toMatchObject({ judged: true, status: 'Judged' })
+  })
+
+  it('maps v0.5.1 detail blocks and final result details', async () => {
+    stubRoutes(() => ok({
+      submission: rawSubmission(7),
+      problem: { id: 1, title: 'A + B' },
+      content: [{ type: 'source code', name: 'answer', file_name: 'answer.code', language: 'C++23', content: 'int main() {}' }],
+      details: '<tests><test num="1" info="Accepted" score="100" time="2" memory="1024"/><info-block title="stdout" size="4">done</info-block></tests>',
+      final_result_details: '<tests><info-block title="final" error="hidden">result</info-block></tests>',
+      details_faded: true,
+      can_rejudge: true,
+      can_cancel_score: true,
+      can_delete: true,
+      can_hack: false,
+    }))
+
+    const submission = await realApi.submission(7)
+
+    expect(submission).toMatchObject({
+      language: 'C++23',
+      detailsFaded: true,
+      canRejudge: true,
+      canCancelScore: true,
+      canDelete: true,
+      detailBlocks: [{ title: 'stdout', size: 4, content: 'done' }],
+      finalDetailBlocks: [{ title: 'final', error: 'hidden', content: 'result' }],
+    })
+  })
+
   it('forwards list filters as query parameters', async () => {
     const { calls } = stubRoutes(() => ok({ items: [], total: 0 }))
 
@@ -251,7 +343,10 @@ describe('realApi.submissions', () => {
       problemId: 7,
       submitter: 'alice',
       language: 'C++',
-      status: 'Waiting',
+      status: 'waiting',
+      minScore: 10,
+      maxScore: 90,
+      contestId: 3,
     })
 
     const url = new URL(calls[0], 'http://localhost')
@@ -261,7 +356,10 @@ describe('realApi.submissions', () => {
     expect(url.searchParams.get('problem_id')).toBe('7')
     expect(url.searchParams.get('submitter')).toBe('alice')
     expect(url.searchParams.get('language')).toBe('C++')
-    expect(url.searchParams.get('status')).toBe('Waiting')
+    expect(url.searchParams.get('status')).toBe('waiting')
+    expect(url.searchParams.get('min_score')).toBe('10')
+    expect(url.searchParams.get('max_score')).toBe('90')
+    expect(url.searchParams.get('contest_id')).toBe('3')
   })
 })
 
@@ -318,6 +416,28 @@ describe('realApi.userCards', () => {
 
     await expect(realApi.userCards([])).resolves.toEqual({})
     expect(mock).not.toHaveBeenCalled()
+  })
+})
+
+describe('realApi.contests', () => {
+  it('maps latest countdown, viewer metadata, AFC and pending-publish contests', async () => {
+    stubRoutes(() => ok({
+      active: {
+        items: [{
+          id: 11, name: 'AFC round', start_time: '2024-01-02 03:04:05', end_time: '2024-01-02 04:04:05',
+          last_min: 60, cur_progress: 'pending_publish', player_num: 4, contest_type: 'AFC',
+          zan: 2, zan_multi: false, my_zan: 0, has_registered: true,
+        }], total: 1,
+      },
+      finished: { items: [], total: 0 },
+      countdown: { contest_id: 12, name: 'Soon', rest_second: 60 },
+      viewer: { admin: true, can_create: true },
+    }))
+
+    const result = await realApi.contests()
+    expect(result.items[0]).toMatchObject({ id: 11, rule: 'AFC', phase: 'pending_publish', registered: true })
+    expect(result.countdown).toEqual({ contestId: 12, name: 'Soon', restSeconds: 60 })
+    expect(result.viewer).toEqual({ admin: true, canCreate: true })
   })
 })
 

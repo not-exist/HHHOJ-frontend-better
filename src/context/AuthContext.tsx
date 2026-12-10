@@ -42,6 +42,7 @@ function toOJUser(session: SessionUser): OJUser {
     role: session.role,
     email: session.email,
     groups: session.groups,
+    selectedGroup: session.selectedGroup,
   }
 }
 

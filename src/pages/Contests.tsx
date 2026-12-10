@@ -10,8 +10,17 @@ import { api } from '@/services/api'
 import { useApi } from '@/services/useApi'
 import { pick, fmtDateTime, fmtDuration } from '@/utils/i18nContent'
 import type { ContestPhase } from '@/types'
+import type { ContestListData } from '@/services/api/types'
 
 type TabKey = ContestPhase | 'all'
+
+const EMPTY_CONTESTS: ContestListData = {
+  items: [],
+  active: { items: [], total: 0 },
+  finished: { items: [], total: 0 },
+  countdown: null,
+  viewer: { admin: false, canCreate: false },
+}
 
 export default function Contests() {
   const { t } = useTranslation()
@@ -20,15 +29,15 @@ export default function Contests() {
   const [tab, setTab] = useState<TabKey>('all')
 
   const contests = useApi(
-    () => (user ? api.contests() : Promise.resolve([])),
+    () => (user ? api.contests() : Promise.resolve(EMPTY_CONTESTS)),
     [user?.name],
   )
-  const list = contests.data ?? []
+  const list = contests.data?.items ?? []
 
-  const visible = list
+  const visible = [...list]
     .filter((c) => tab === 'all' || c.phase === tab)
     .sort((a, b) => {
-      const order: Record<ContestPhase, number> = { running: 0, upcoming: 1, finished: 2 }
+      const order: Record<ContestPhase, number> = { running: 0, upcoming: 1, pending_publish: 2, finished: 3 }
       return order[a.phase] - order[b.phase] || a.startAt - b.startAt
     })
 
@@ -36,6 +45,7 @@ export default function Contests() {
     ['all', t('common.all'), list.length],
     ['running', t('contests.running'), list.filter((c) => c.phase === 'running').length],
     ['upcoming', t('contests.upcoming'), list.filter((c) => c.phase === 'upcoming').length],
+    ['pending_publish', t('contests.pendingPublish'), list.filter((c) => c.phase === 'pending_publish').length],
     ['finished', t('contests.finished'), list.filter((c) => c.phase === 'finished').length],
   ]
 
@@ -81,10 +91,10 @@ export default function Contests() {
               <div className="grow">
                 <div className="row wrap" style={{ gap: '0.5rem' }}>
                   <h3>{pick(c.title, c.titleEn)}</h3>
-                  {c.phase === 'running' && (
+                  {(c.phase === 'running' || c.phase === 'pending_publish') && (
                     <span className="badge" style={{ color: 'var(--v-acced)', background: 'var(--v-acced-glow)' }}>
                       <span style={{ width: 6, height: 6, borderRadius: 99, background: 'currentColor', display: 'inline-block', animation: 'pulse-soft 1.4s infinite' }} />
-                      {t('contests.running')}
+                      {c.phase === 'pending_publish' ? t('contests.pendingPublish') : t('contests.running')}
                     </span>
                   )}
                   {c.rated && <span className="badge" style={{ color: 'var(--primary)', background: 'var(--primary-soft)' }}>{t('contests.rated')}</span>}
@@ -110,6 +120,12 @@ export default function Contests() {
                   <>
                     <div className="small faint">{t('contests.startsIn')}</div>
                     <Countdown target={c.startAt} />
+                  </>
+                )}
+                {c.phase === 'pending_publish' && (
+                  <>
+                    <div className="small faint">{t('contests.pendingPublish')}</div>
+                    <div className="small muted">{fmtDateTime(c.endAt)}</div>
                   </>
                 )}
                 {c.phase === 'finished' && (
