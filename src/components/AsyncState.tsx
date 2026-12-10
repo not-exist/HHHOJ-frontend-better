@@ -21,7 +21,7 @@ export function EmptyState({ text = '暂无数据', icon: Icon = Inbox }: { text
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message || error.code
+  if (error instanceof ApiError) return error.detail || error.message || error.code
   if (error instanceof Error) return error.message
   return String(error ?? '未知错误')
 }

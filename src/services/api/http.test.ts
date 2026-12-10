@@ -95,6 +95,16 @@ describe('get', () => {
     expect(error.status).toBe(500)
   })
 
+  it('rejects a non-2xx response even when the body claims success', async () => {
+    stubResponse({ success: true, items: [] }, { status: 503, statusText: 'Service Unavailable' })
+
+    const error = (await get('/api/thing').catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.code).toBe('server.error')
+    expect(error.message).toBe('Service Unavailable')
+    expect(error.status).toBe(503)
+  })
+
   it('rejects non-JSON responses as server.bad_response', async () => {
     stubResponse('<html>not json</html>', { status: 502, statusText: 'Bad Gateway' })
 
