@@ -13,6 +13,8 @@ const ICONS: Record<Verdict, typeof CheckCircle2> = {
   MemoryLimitExceeded: MemoryStick,
   RuntimeError: Bug,
   CompileError: FileWarning,
+  JudgementFailed: Bug,
+  Cancelled: FileWarning,
   Judging: Loader2,
   Pending: Hourglass,
 }

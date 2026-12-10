@@ -154,8 +154,8 @@ POST /api/problems/:id/submissions[?contest_id=]
 | 原始 | 领域 |
 |---|---|
 | `name` | `title` / `titleEn` |
-| `cur_progress` | `phase`：`in_progress`→running，`not_started`→upcoming，`pending_publish`/`finished`→finished |
-| `contest_type` | `rule`（ACM / OI / IOI，未知按 OI） |
+| `cur_progress` | `phase`：`in_progress`→running，`not_started`→upcoming，`pending_publish`→pending_publish，`finished`→finished |
+| `contest_type` | `rule`（ACM / OI / IOI / AFC，未知按 OI） |
 | `start_time` / `end_time` | `startAt` / `endAt` |
 | `player_num` | `participantCount` |
 | `has_registered` | `registered` |
@@ -166,7 +166,7 @@ POST /api/problems/:id/submissions[?contest_id=]
 
 | 原始 | 领域 |
 |---|---|
-| `contest`（含 `rated.enabled`、`registered`、`zan`、`my_zan`、`zan_multi`） | `Contest`；赞字段映射为 `zan` / `myZan` / `zanMulti` |
+| `contest`（含 `rated.enabled`、`registered`、`zan`、`my_zan`、`zan_multi`、`contest_type`、`cur_progress`） | `Contest`；赞字段映射为 `zan` / `myZan` / `zanMulti`，赛制支持 AFC，待公布状态保留 |
 | `description_html` | `descriptionHtml` |
 | `problems[]` | `ContestDetailData.problems`（id/title/pos/my_ac_submission_id） |
 | `notices[]` | 公告 tab |
@@ -319,3 +319,43 @@ POST /api/zan?contest_id=<contestId>       （题目位于比赛上下文时）
 - 题目数据管理 / 题解 / 附件：`/problem/:id/manage/*`、`/problem/:id/solution`
 - 私信、系统消息、用户设置：`/user/msg`、`/user/system-msg`、`/user/modify-profile`
 - ranklist、公告、FAQ、反馈、捐赠、后台：`/ranklist`、`/announcements`、`/faq`、`/feedback`、`/donate/*`、`/super-manage/*`
+
+## 9. HHHOJ v0.5.1 / C++ backend contract update
+
+对照 HHHOJ `master`（commit `13055bda923bb793c2add1ebad2dfe7f2dc56935`，2026-12-10 读取）核对。成功响应仍为 `{success:true,...}`，列表仍使用 `{items,total}`，写入仍使用 `POST`，文件输入仍使用 `multipart/form-data`。
+
+### 9.1 题目与提交要求
+
+- `GET /api/problems` 的列表项可附带 `can_manage_meta`、`can_write`；接管层映射为题目领域的 `canManageMeta`、`canWrite`。
+- `GET /api/problems/:id` 的 `custom_test_requirement` 可能为 `null` 或要求数组；`custom_test` 返回本人最近一次自定义测试状态。文本要求可带 `field`，提交层按 `field` 生成表单字段。
+- `POST /api/problems/:id/submissions?contest_id=` 继续返回 `{submission_id}`；支持多个 source/text requirement，每项带 `<base>_upload_type`、`<base>_editor`、可选 `<base>_file`，源码项额外带 `<base>_language`。
+- 新增 `POST /api/problems/:id/custom-tests?contest_id=`，返回 `{custom_test_id}`；`GET /api/problems/:id/custom-tests/:tid` 返回 `{judged,status,result}`。接管页支持提交与轮询。
+
+### 9.2 语言与评测状态
+
+HHHOJ v0.5.1 新增 `C17`、`C++20`、`C++23`；保留 `C`、`C++`、`C++11/14/17`。接管层语言选项和模板已同步。
+
+`GET /api/submissions` 仍返回原始 `status/result_error/score`，但筛选参数为：
+
+- `problem_id`、`contest_id`、`submitter`
+- `min_score`、`max_score`
+- `language`（含 `hack`）
+- `status=waiting|judging|accepted|unaccepted|compile_error|judgement_failed|cancelled`
+
+接管层继续把原始状态归一化为领域 `Verdict`，新增 `JudgementFailed` 和 `Cancelled`；`Judged, Waiting` 仍显示为评测中，避免两阶段评测在 UI 中提前显示终态。
+
+### 9.3 提交详情
+
+`GET /api/submissions/:id` 的最新字段包括 `details_faded`、`final_result_details`、`hack`、`can_rejudge`、`can_cancel_score`、`can_delete`、`can_hack`。详情 XML 中的 `info-block` 会映射为分块详情；比赛进行中的隐藏内容由 `details_faded` 提示用户。
+
+提交摘要/详情中的比赛字段 `contest_title`、`contest_rank`、`contest_type`、`contest_progress` 已归一化到领域模型，AFC 赛制映射为 `ContestRule='AFC'`。
+
+### 9.4 比赛
+
+`GET /api/contests` 返回 `active`、`finished`、`countdown`、`viewer`；列表项支持 `pending_publish`、`AFC`、`managers`、`groups` 和现有投票字段。`countdown` 映射为 `countdown.contestId/name/restSeconds`，viewer 映射为 `admin/canCreate`。
+
+`GET /api/contests/:id/dashboard` 额外返回 `my_asks`、`public_asks`、`my_is_rated`；`GET /api/contests/:id/standings` 的 cell 可带 `attempts`。接管层保留旧公告/榜单领域接口，并保留这些新版字段供后续页面扩展。
+
+### 9.5 错误
+
+服务端失败仍为 `{success:false,code,message,detail?}`。`message` 保留服务端原文，`detail` 优先显示；没有 message 时 transport 回退到 HTTP `statusText`。HTTP 状态继续区分 401、403、404、409。

@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
   ChevronLeft, ChevronRight, Clock3, MemoryStick, Target, Hash, BookOpen,
-  Copy, FileCode2, Send, RotateCcw, Inbox, ExternalLink,
+  Copy, FileCode2, Send, Inbox, ExternalLink,
 } from 'lucide-react'
-import CodeEditor from '@/components/CodeEditor'
+import RequirementForm from '@/components/RequirementForm'
+import type { SubmissionPartInput } from '@/services/api/types'
 import Zan from '@/components/Zan'
 import VerdictBadge from '@/components/VerdictBadge'
 import SafeHtml from '@/components/SafeHtml'
@@ -13,15 +14,10 @@ import { ErrorState, Loading, LoginRequired } from '@/components/AsyncState'
 import { useAuth } from '@/context/AuthContext'
 import { ApiError, api, isAuthError } from '@/services/api'
 import { useApi } from '@/services/useApi'
-import { CODE_TEMPLATES, LANGUAGES } from '@/services/languages'
 import { pick, fmtDateTime } from '@/utils/i18nContent'
 import { showToast } from '@/components/Toast'
 
-type Tab = 'statement' | 'samples' | 'hint' | 'mine'
-
-function templateFor(language: string): string {
-  return CODE_TEMPLATES[language] ?? (/^C\+\+/.test(language) ? CODE_TEMPLATES['C++17'] : '')
-}
+type Tab = 'statement' | 'samples' | 'hint' | 'mine' | 'custom'
 
 export default function ProblemDetail() {
   const { id } = useParams()
@@ -44,59 +40,66 @@ export default function ProblemDetail() {
   )
 
   const [tab, setTab] = useState<Tab>('statement')
-  const [lang, setLang] = useState<string>('C++20')
-  const [code, setCode] = useState(CODE_TEMPLATES['C++20'])
   const [submitting, setSubmitting] = useState(false)
+  const [customTestId, setCustomTestId] = useState<number | null>(problem?.customTest?.id ?? null)
+  const [customTest, setCustomTest] = useState<{ judged: boolean; status: string; result: { details?: string } | null } | null>(problem?.customTest ? { judged: problem.customTest.judged ?? problem.customTest.status === 'Judged', status: problem.customTest.status, result: problem.customTest.result ?? null } : null)
 
   const requirement = problem?.submissionRequirement ?? []
+  const customRequirement = problem?.customTestRequirement ?? []
   const firstReq = requirement[0]
-  const supported = requirement.length === 1 && firstReq?.type === 'source code'
-  const langs = firstReq?.languages?.length ? firstReq.languages : [...LANGUAGES]
+  const supported = requirement.length > 0
 
   useEffect(() => {
     setTab('statement')
-    setLang('C++20')
-    setCode(CODE_TEMPLATES['C++20'])
-  }, [pid])
+    setCustomTestId(problem?.customTest?.id ?? null)
+    setCustomTest(problem?.customTest ? { judged: problem.customTest.judged ?? problem.customTest.status === 'Judged', status: problem.customTest.status, result: problem.customTest.result ?? null } : null)
+  }, [pid, problem?.customTest])
 
-  useEffect(() => {
-    if (!langs.includes(lang)) {
-      const next = ['C++17', 'C++14', 'C++11', 'C++', 'C'].find((l) => langs.includes(l)) ?? langs[0] ?? 'C++20'
-      setLang(next)
-      setCode(templateFor(next))
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [problem?.id])
 
-  const doSubmit = async () => {
-    if (!user) {
-      showToast(t('common.pleaseLogin'))
-      navigate('/login')
-      return
-    }
-    if (!problem) return
-    if (!supported) {
-      showToast('该题需要多文件/文本提交，请在原站完成提交')
-      return
-    }
-    if (!code.trim() || submitting) return
+  const submitParts = async (parts: SubmissionPartInput[]) => {
+    if (!user || !problem || submitting) return
     setSubmitting(true)
     try {
+      const source = parts.find((part) => part.type === 'source code')
       const sid = await api.createSubmission({
         problemId: problem.id,
         itemName: firstReq?.name ?? 'answer',
-        language: lang,
-        code,
-        contestId: problem.contestId ?? undefined,
+        language: source?.language ?? 'C++20',
+        code: source?.editor ?? '',
+        parts,
+        contestId: problem.contestId ?? contestId,
       })
       showToast(t('problem.submitSuccess'))
       navigate(`/submissions?sid=${sid}`)
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error))
     } finally {
       setSubmitting(false)
     }
   }
+
+  const runCustomTest = async (parts: SubmissionPartInput[]) => {
+    if (!problem || customRequirement.length === 0) return
+    const testId = await api.createCustomTest({ problemId: problem.id, parts, contestId })
+    setCustomTestId(testId)
+    setCustomTest({ judged: false, status: 'Waiting', result: null })
+  }
+
+  useEffect(() => {
+    if (!customTestId || !problem) return
+    let alive = true
+    let timer = 0
+    const poll = async () => {
+      try {
+        const status = await api.customTestStatus(problem.id, customTestId)
+        if (!alive) return
+        setCustomTest(status)
+        if (!status.judged) timer = window.setTimeout(poll, 500)
+      } catch {
+        if (alive) timer = window.setTimeout(poll, 1000)
+      }
+    }
+    void poll()
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [customTestId, problem?.id])
 
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text)
@@ -132,6 +135,7 @@ export default function ProblemDetail() {
     ...(problem.samples.length > 0 ? [['samples', t('problem.tabSamples')] as [Tab, string]] : []),
     ...(problem.hint ? [['hint', t('problem.tabHint')] as [Tab, string]] : []),
     ['mine', t('problem.tabMyRecords')],
+    ...(customRequirement.length > 0 && problem.canSubmit !== false ? [['custom', t('problem.customTest')] as [Tab, string]] : []),
   ]
 
   return (
@@ -261,35 +265,41 @@ export default function ProblemDetail() {
           </section>
 
           {/* 提交区 */}
-          <section className="glass pad rise" style={{ animationDelay: '0.06s' }}>
-            <h2 className="card-title"><Send size={16} /> {t('problem.submitCode')}</h2>
-            {!supported ? (
-              <div className="empty" style={{ padding: '1.2rem' }}>
-                <p>这道题需要多文件或文本提交，接管页暂不支持。</p>
-                <a className="btn btn-ghost btn-sm" href={nativeHref}>
-                  <ExternalLink size={13} /> 在原站提交
-                </a>
-              </div>
-            ) : (
-              <>
-                <div className="submit-bar">
-                  <select className="select" value={lang} onChange={(e) => { setLang(e.target.value); setCode(templateFor(e.target.value)) }}>
-                    {langs.map((l) => <option key={l} value={l}>{l}</option>)}
-                  </select>
-                  <button className="btn btn-sm btn-ghost" onClick={() => setCode(templateFor(lang))}>
-                    <RotateCcw size={13} /> {t('problem.resetCode')}
-                  </button>
-                  <span className="small faint grow">
-                    {problem.canSubmit === false ? '当前账号无权提交此题' : t('problem.editHint')}
-                  </span>
-                  <button className="btn btn-primary" onClick={() => void doSubmit()} disabled={submitting || problem.canSubmit === false}>
-                    <Send size={14} /> {submitting ? '提交中…' : t('common.submit')}
-                  </button>
+          {tab === 'custom' ? (
+            <section className="glass pad rise">
+              <h2 className="card-title"><Target size={16} /> {t('problem.customTest')}</h2>
+              <RequirementForm
+                requirements={customRequirement}
+                submitLabel={t('problem.runCustomTest')}
+                onSubmit={runCustomTest}
+                disabled={problem.canSubmit === false}
+                compact
+              />
+              {customTest && (
+                <div className="custom-test-result" role="status">
+                  <span className="badge">{customTest.judged ? customTest.status : `${customTest.status}…`}</span>
+                  {customTest.result?.details && <pre className="code-block">{customTest.result.details}</pre>}
                 </div>
-                <CodeEditor value={code} onChange={(v) => setCode(v)} language={lang} height="22rem" />
-              </>
-            )}
-          </section>
+              )}
+            </section>
+          ) : (
+            <section className="glass pad rise" style={{ animationDelay: '0.06s' }}>
+              <h2 className="card-title"><Send size={16} /> {t('problem.submitCode')}</h2>
+              {problem.canSubmit === false ? (
+                <div className="empty" style={{ padding: '1.2rem' }}>
+                  <p>当前账号无权提交此题。</p>
+                  <a className="btn btn-ghost btn-sm" href={nativeHref}><ExternalLink size={13} /> 在原站提交</a>
+                </div>
+              ) : supported ? (
+                <RequirementForm requirements={requirement} submitLabel={t('common.submit')} onSubmit={submitParts} disabled={submitting} />
+              ) : (
+                <div className="empty" style={{ padding: '1.2rem' }}>
+                  <p>该题没有可用的提交要求，请在原站完成提交。</p>
+                  <a className="btn btn-ghost btn-sm" href={nativeHref}><ExternalLink size={13} /> 在原站提交</a>
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
         {/* 侧栏 */}

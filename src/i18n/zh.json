@@ -121,7 +121,15 @@
     "backToProblems": "返回题库",
     "notFound": "题目不存在",
     "resetCode": "重置模板",
-    "editHint": "Ctrl + Enter 快速提交"
+    "editHint": "Ctrl + Enter 快速提交",
+    "sourceCode": "源代码",
+    "useEditor": "编辑器",
+    "uploadFile": "上传文件",
+    "fileRequired": "请选择文件",
+    "codeRequired": "请输入内容",
+    "customTest": "自定义测试",
+    "runCustomTest": "运行自定义测试",
+    "detailsFaded": "比赛进行中，部分评测详情已隐藏"
   },
   "status": {
     "title": "评测状态",
@@ -153,7 +161,11 @@
     "noSubmissions": "没有匹配的提交记录",
     "copyCode": "复制代码",
     "copied": "已复制",
-    "myLatest": "我的最新提交"
+    "myLatest": "我的最新提交",
+    "minScore": "最低分",
+    "maxScore": "最高分",
+    "modalDetails": "评测详情",
+    "finalDetails": "终测详情"
   },
   "verdict": {
     "Accepted": "Accepted",
@@ -162,6 +174,8 @@
     "MemoryLimitExceeded": "Memory Limit Exceeded",
     "RuntimeError": "Runtime Error",
     "CompileError": "Compile Error",
+    "JudgementFailed": "评测失败",
+    "Cancelled": "已作废",
     "Judging": "评测中",
     "Pending": "等待评测",
     "AcceptedShort": "AC",
@@ -170,6 +184,8 @@
     "MemoryLimitExceededShort": "MLE",
     "RuntimeErrorShort": "RE",
     "CompileErrorShort": "CE",
+    "JudgementFailedShort": "JF",
+    "CancelledShort": "X",
     "JudgingShort": "评测中",
     "PendingShort": "等待"
   },
@@ -178,9 +194,11 @@
     "running": "进行中",
     "upcoming": "未开始",
     "finished": "已结束",
+    "pendingPublish": "待公布",
     "ruleACM": "ACM 赛制",
     "ruleOI": "OI 赛制",
     "ruleIOI": "IOI 赛制",
+    "ruleAFC": "订正赛",
     "start": "开始时间",
     "end": "结束时间",
     "duration": "时长",

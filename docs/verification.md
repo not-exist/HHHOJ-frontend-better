@@ -10,7 +10,7 @@
 |---|---|---|
 | 首页（真实数据） | `/` | 公告、rating 榜、AC 榜、用户卡片、近期比赛区块正常；无公告时显示空态 |
 | 题库 | `/problems` | 通过 `/api/problems` 拉全量并在前端筛选；我的 AC / 尝试状态正确 |
-| 题目详情 | `/problem/1` | 题面 HTML + KaTeX MathML（5 个 math 节点）、时空限制、语言下拉（C/C++/C++11/14/17）、CodeMirror 正常 |
+| 题目详情 | `/problem/1` | 题面 HTML + KaTeX MathML（5 个 math 节点）、时空限制、语言下拉（C/C++/C++11/14/17/C17/C++20/C++23）、CodeMirror 正常 |
 | 真实提交 | `/problem/1` | FormData 提交成功，跳转 `/submissions?sid=N`，轮询至终态 |
 | 评测状态 | `/submissions` | 列表、筛选、只看我的、详情弹窗、测试点表格正常；内存 3012 KB 显示 2.9 MB |
 | 比赛列表 | `/contests` | 进行中/未开始/已结束分栏、OI 规则、倒计时/结束时间正常 |

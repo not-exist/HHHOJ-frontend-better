@@ -3,12 +3,16 @@
 export class ApiError extends Error {
   code: string
   status: number
+  fromServer: boolean
+  detail?: string
 
-  constructor(code: string, message: string, status: number) {
+  constructor(code: string, message: string, status: number, fromServer = false, detail?: string) {
     super(message || code)
     this.name = 'ApiError'
     this.code = code
     this.status = status
+    this.fromServer = fromServer
+    this.detail = detail
   }
 }
 
@@ -18,7 +22,7 @@ export function isAuthError(error: unknown): boolean {
 
 type Query = Record<string, string | number | boolean | null | undefined>
 
-type Envelope = { success?: boolean; code?: string; message?: string } | null
+type Envelope = { success?: boolean; code?: string; message?: string; detail?: string } | null
 
 async function parse<T>(res: Response): Promise<T> {
   let body: Envelope
@@ -27,8 +31,8 @@ async function parse<T>(res: Response): Promise<T> {
   } catch {
     throw new ApiError('server.bad_response', res.statusText || '服务器返回了无法解析的响应', res.status)
   }
-  if (body?.success !== true) {
-    throw new ApiError(body?.code ?? 'server.error', body?.message ?? res.statusText, res.status)
+  if (!res.ok || body?.success !== true) {
+    throw new ApiError(body?.code ?? 'server.error', body?.message || res.statusText, res.status, true, body?.detail)
   }
   return body as T
 }

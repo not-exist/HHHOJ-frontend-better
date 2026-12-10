@@ -15,31 +15,53 @@ import { VERDICT_COLOR } from '@/services/store'
 import { relParts, fmtDateTime } from '@/utils/i18nContent'
 import { showToast } from '@/components/Toast'
 import type { Submission, Verdict } from '@/types'
+import type { SubmissionStatusFilter } from '@/services/api/types'
 
 const VERDICT_OPTIONS: (Verdict | 'all')[] = [
   'all', 'Accepted', 'WrongAnswer', 'TimeLimitExceeded', 'MemoryLimitExceeded',
-  'RuntimeError', 'CompileError', 'Judging', 'Pending',
+  'RuntimeError', 'CompileError', 'JudgementFailed', 'Cancelled', 'Judging', 'Pending',
 ]
 
 const PAGE_SIZE = 20
+const SUBMISSION_LANGUAGES = [...LANGUAGES, 'hack']
 
 export default function Status() {
   const { t } = useTranslation()
   const { user, loading: authLoading } = useAuth()
   const [params, setParams] = useSearchParams()
 
-  const listRes = useApi(
-    () => (user ? api.submissions({ size: 100 }) : Promise.resolve({ items: [], total: 0 })),
-    [user?.name],
-  )
-  const subs = listRes.data?.items ?? []
-
   const [fUser, setFUser] = useState(params.get('submitter') ?? '')
   const [fProblem, setFProblem] = useState('')
   const [fVerdict, setFVerdict] = useState<string>('all')
   const [fLang, setFLang] = useState('all')
+  const [fMinScore, setFMinScore] = useState('')
+  const [fMaxScore, setFMaxScore] = useState('')
   const [mine, setMine] = useState(params.get('mine') === '1')
   const [page, setPage] = useState(1)
+
+  const serverStatus: SubmissionStatusFilter | undefined =
+    fVerdict === 'Accepted' ? 'accepted' :
+    fVerdict === 'Judging' ? 'judging' :
+    fVerdict === 'Pending' ? 'waiting' :
+    fVerdict === 'CompileError' ? 'compile_error' :
+    fVerdict === 'JudgementFailed' ? 'judgement_failed' :
+    fVerdict === 'Cancelled' ? 'cancelled' :
+    undefined
+  const serverProblemId = /^\d+$/.test(fProblem.replace(/^#/, '')) ? Number(fProblem.replace(/^#/, '')) : undefined
+  const listRes = useApi(
+    () => (user
+      ? api.submissions({
+        size: 100,
+        problemId: serverProblemId,
+        minScore: /^\d+$/.test(fMinScore) ? Number(fMinScore) : undefined,
+        maxScore: /^\d+$/.test(fMaxScore) ? Number(fMaxScore) : undefined,
+        language: fLang === 'all' ? undefined : fLang,
+        status: serverStatus,
+      })
+      : Promise.resolve({ items: [], total: 0 })),
+    [user?.name, serverStatus, serverProblemId, fMinScore, fMaxScore, fLang],
+  )
+  const subs = listRes.data?.items ?? []
   const [detail, setDetail] = useState<Submission | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
 
@@ -152,9 +174,11 @@ export default function Status() {
               <option key={v} value={v}>{v === 'all' ? `${t('status.filterVerdict')} · ${t('common.all')}` : t(`verdict.${v}`)}</option>
             ))}
           </select>
+          <input className="input score-filter" inputMode="numeric" aria-label={t('status.minScore')} placeholder={t('status.minScore')} value={fMinScore} onChange={(e) => { setFMinScore(e.target.value); setPage(1) }} />
+          <input className="input score-filter" inputMode="numeric" aria-label={t('status.maxScore')} placeholder={t('status.maxScore')} value={fMaxScore} onChange={(e) => { setFMaxScore(e.target.value); setPage(1) }} />
           <select className="select" value={fLang} onChange={(e) => { setFLang(e.target.value); setPage(1) }}>
             <option value="all">{t('status.filterLanguage')} · {t('common.all')}</option>
-            {Array.from(new Set([...LANGUAGES, ...subs.map((s) => s.language)])).filter((l) => l && l !== '/').map((l) => <option key={l} value={l}>{l}</option>)}
+            {Array.from(new Set([...SUBMISSION_LANGUAGES, ...subs.map((s) => s.language)])).filter((l) => l && l !== '/').map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
           {user && (
             <button className={`btn btn-sm ${mine ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setMine(!mine); setPage(1) }}>
@@ -230,7 +254,7 @@ function DetailModal({ sub, loading, onClose }: { sub: Submission; loading: bool
 
   return (
     <div className="modal-mask" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={t('status.modalDetails')} onClick={(e) => e.stopPropagation()}>
         <div className="row-between" style={{ marginBottom: '1rem' }}>
           <div className="row" style={{ gap: '0.7rem' }}>
             <span className="mono faint">#{sub.id}</span>
@@ -240,10 +264,10 @@ function DetailModal({ sub, loading, onClose }: { sub: Submission; loading: bool
             </span>
           </div>
           <div className="row" style={{ gap: '0.3rem' }}>
-            <button className="icon-btn" onClick={() => { void navigator.clipboard?.writeText(sub.code); showToast(t('status.copied')) }} title={t('status.copyCode')}>
+            <button className="icon-btn" aria-label={t('status.copyCode')} onClick={() => { void navigator.clipboard?.writeText(sub.code); showToast(t('status.copied')) }} title={t('status.copyCode')}>
               <Copy size={15} />
             </button>
-            <button className="icon-btn" onClick={onClose} title={t('common.close')}><X size={16} /></button>
+            <button className="icon-btn" aria-label={t('common.close')} onClick={onClose} title={t('common.close')}><X size={16} /></button>
           </div>
         </div>
 
@@ -264,6 +288,39 @@ function DetailModal({ sub, loading, onClose }: { sub: Submission; loading: bool
         ) : (
           <div style={{ maxHeight: '38dvh', overflowY: 'auto', marginBottom: '0.9rem' }}>
             <CodeEditor value={sub.code} language={sub.language} height="auto" />
+          </div>
+        )}
+
+        {sub.detailsFaded && (
+          <div className="detail-faded" role="status">{t('problem.detailsFaded')}</div>
+        )}
+        {(sub.detailBlocks?.length ?? 0) > 0 && (
+          <div className="detail-block-list">
+            {sub.detailBlocks!.map((block, index) => (
+              <section className="detail-block" key={`${block.title}-${index}`}>
+                <div className="row-between">
+                  <strong>{block.title || t('status.modalDetails')}</strong>
+                  {block.size != null && <span className="small faint">{block.size} B</span>}
+                </div>
+                {block.error && <div className="requirement-error">{block.error}</div>}
+                {block.content && <pre className="code-block">{block.content}</pre>}
+              </section>
+            ))}
+          </div>
+        )}
+        {(sub.finalDetailBlocks?.length ?? 0) > 0 && (
+          <div className="detail-block-list">
+            <strong>{t('status.finalDetails')}</strong>
+            {sub.finalDetailBlocks!.map((block, index) => (
+              <section className="detail-block" key={`final-${block.title}-${index}`}>
+                <div className="row-between">
+                  <strong>{block.title || t('status.modalDetails')}</strong>
+                  {block.size != null && <span className="small faint">{block.size} B</span>}
+                </div>
+                {block.error && <div className="requirement-error">{block.error}</div>}
+                {block.content && <pre className="code-block">{block.content}</pre>}
+              </section>
+            ))}
           </div>
         )}
 

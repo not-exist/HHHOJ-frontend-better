@@ -10,6 +10,7 @@ import type {
   RanklistRow,
   StandingsRow,
   Submission,
+  SubmissionDetailBlock,
   TestcaseResult,
   Thread,
   UserRole,
@@ -20,7 +21,12 @@ import { hashPassword } from '../md5'
 import type {
   ApiClient,
   ContestDetailData,
+  ContestListData,
+  ContestQuestion,
   CreateSubmissionInput,
+  CustomTestStatus,
+  SubmissionPartInput,
+  SubmissionStatusFilter,
   RegisterInput,
   SessionUser,
   SubmissionListParams,
@@ -45,6 +51,8 @@ interface RawProblemListItem {
   my_zan: number
   tags: string[]
   my_best_ac_submission_id: number | null
+  can_manage_meta?: boolean
+  can_write?: boolean
 }
 
 interface RawProblemList {
@@ -55,7 +63,8 @@ interface RawProblemList {
 interface RawRequirement {
   name: string
   type: 'source code' | 'text'
-  file_name: string
+  file_name?: string
+  field?: string
   languages?: string[]
   size?: number
   label?: string
@@ -65,13 +74,15 @@ interface RawProblemDetail {
   problem: { id: number; title: string; zan: number; zan_multi: boolean; my_zan: number; tags: string[] }
   statement_html: string
   statement_pdf: string
-  limits: { time: number | null; memory: number | null }
+  limits: { time: number | null; memory: number | null } | null
   submission_requirement: RawRequirement[]
-  custom_test_requirement: RawRequirement[]
+  custom_test_requirement: RawRequirement[] | null
+  custom_test?: { id?: number; judged?: boolean; status: string; result: { details?: string } | null } | null
   can_submit: boolean
+  can_manage_meta?: boolean
   prev_problem_id: number
   next_problem_id: number
-  contest: { id: number; title: string } | null
+  contest: { id: number; title: string; cur_progress?: string; contest_type?: string } | null
   rank: number | null
   using_contests: { id: number; title: string; rank: number }[]
   can_write: boolean
@@ -84,6 +95,9 @@ interface RawSubmission {
   contest_id: number | null
   contest_title?: string
   contest_rank?: number
+  contest_type?: string | null
+  contest_progress?: 'not_started' | 'in_progress' | 'pending_publish' | 'finished' | null
+  can_cancel_score?: boolean
   submitter: string
   status: string
   status_details: string
@@ -115,9 +129,17 @@ interface RawContentItem {
 interface RawSubmissionDetail {
   submission: RawSubmission
   problem: { id: number; title: string }
-  content: RawContentItem[] | null
+  content?: RawContentItem[] | null
   details: string | null
-  final_result_details: string | null
+  final_result_details?: string | null
+  details_faded?: boolean
+  hack?: { of: number; success: boolean | null; input_type: string | null; input: string | null } | null
+  hacks?: RawSubmission[]
+  can_rejudge?: boolean
+  can_cancel_score?: boolean
+  can_delete?: boolean
+  can_hack?: boolean
+  contest?: { id: number; title: string; start_time: string; last_min: number; cur_progress: string } | null
 }
 
 interface RawContestItem {
@@ -133,12 +155,15 @@ interface RawContestItem {
   zan_multi: boolean
   my_zan: number
   has_registered: boolean
+  managers?: string[]
+  groups?: string[]
 }
 
 interface RawContestList {
   active: { items: RawContestItem[]; total: number }
   finished: { items: RawContestItem[]; total: number }
-  countdown: unknown
+  countdown: { contest_id: number; name: string; rest_second: number } | null
+  viewer: { admin: boolean; can_create: boolean }
 }
 
 interface RawContestObject {
@@ -163,7 +188,20 @@ interface RawDashboard {
   description_html: string
   problems: { id: number; pos: number; title: string; my_ac_submission_id: number | null }[]
   notices: { id: number; title: string; content: string; time: string }[]
+  my_asks?: RawContestQuestion[]
+  public_asks?: { items: RawContestQuestion[]; total: number }
+  my_is_rated?: number | null
   can_ask: boolean
+}
+
+interface RawContestQuestion {
+  id: number
+  username: string
+  content: string
+  answer?: string | null
+  post_time: string
+  reply_time?: string | null
+  is_hidden?: boolean
 }
 
 interface RawStandings {
@@ -184,6 +222,7 @@ interface RawStandings {
       submission_id: number
       memory?: number
       waiting?: boolean
+      attempts?: number
     }[]
   }[]
 }
@@ -232,7 +271,8 @@ interface RawBlogList {
 
 interface RawAnnouncement {
   id: number
-  poster: string
+  author?: string
+  poster?: string
   title: string
   post_time: string
   zan: number
@@ -286,6 +326,7 @@ interface RawUserCard {
 }
 
 interface RawMe {
+  selected_group?: string
   user: {
     username: string
     usergroup: number
@@ -344,6 +385,8 @@ function mapProblemListItem(p: RawProblemListItem): Problem {
     zan: p.zan,
     myZan: p.my_zan,
     zanMulti: p.zan_multi,
+    canWrite: p.can_write,
+    canManageMeta: p.can_manage_meta,
   }
 }
 
@@ -378,8 +421,14 @@ function mapProblemDetail(d: RawProblemDetail): Problem {
     prevProblemId: d.prev_problem_id,
     nextProblemId: d.next_problem_id,
     submissionRequirement: (d.submission_requirement ?? []).map((r) => ({ ...r })),
+    customTestRequirement: (d.custom_test_requirement ?? []).map((r) => ({ ...r })),
+    customTest: d.custom_test ?? null,
+    canWrite: d.can_write,
+    canManageMeta: d.can_manage_meta,
     contestId: d.contest?.id ?? null,
     contestTitle,
+    contestRule: d.contest?.contest_type ? mapRule(d.contest.contest_type) : undefined,
+    contestPhase: d.contest?.cur_progress ? mapPhase(d.contest.cur_progress) : undefined,
     countsKnown: false,
     zan: d.problem.zan,
     myZan: d.problem.my_zan,
@@ -393,9 +442,14 @@ function statusHead(status: string): string {
 
 function mapVerdict(raw: RawSubmission): Verdict {
   const head = statusHead(raw.status)
-  if (head === 'Waiting') return 'Pending'
-  if (head === 'Judging' || /, (Waiting|Judging)$/.test(raw.status)) return 'Judging'
-  if (raw.result_error) return /compile/i.test(raw.result_error) ? 'CompileError' : 'RuntimeError'
+  if (head === 'Judged' && /, Waiting$/.test(raw.status)) return 'Judging'
+  if (head === 'Waiting' || head === 'Waiting Rejudge') return 'Pending'
+  if (head === 'Judging' || /, Judging$/.test(raw.status)) return 'Judging'
+  if (head === 'Cancelled') return 'Cancelled'
+  if (raw.result_error) {
+    if (/judgement failed/i.test(raw.result_error)) return 'JudgementFailed'
+    return /compile/i.test(raw.result_error) ? 'CompileError' : 'RuntimeError'
+  }
   if (raw.score === null) return 'CompileError'
   if (raw.score >= 100) return 'Accepted'
   return 'WrongAnswer'
@@ -409,7 +463,7 @@ const VERDICT_BY_INFO: Record<string, Verdict> = {
   'Memory Limit Exceeded': 'MemoryLimitExceeded',
   'Runtime Error': 'RuntimeError',
   'Compile Error': 'CompileError',
-  'Judgement Failed': 'RuntimeError',
+  'Judgement Failed': 'JudgementFailed',
   'Invalid Interaction': 'WrongAnswer',
   'Acceptable Answer': 'WrongAnswer',
 }
@@ -445,8 +499,8 @@ function mapSubmission(raw: RawSubmission): Submission {
     language: raw.language || '/',
     code: '',
     verdict: mapVerdict(raw),
-    timeMs: raw.status === 'Judged' ? raw.used_time : null,
-    memoryMb: raw.status === 'Judged' ? Math.round((raw.used_memory / 1024) * 10) / 10 : null,
+    timeMs: raw.status === 'Judged' && raw.score !== null ? raw.used_time : null,
+    memoryMb: raw.status === 'Judged' && raw.score !== null ? Math.round((raw.used_memory / 1024) * 10) / 10 : null,
     codeSizeKb: Math.round((raw.tot_size / 1024) * 10) / 10,
     submittedAt: timeValue(raw.submit_time),
     contestId: raw.contest_id ?? undefined,
@@ -456,6 +510,12 @@ function mapSubmission(raw: RawSubmission): Submission {
     judgeTime: raw.judge_time,
     judgeTimeAt: raw.judge_time ? timeValue(raw.judge_time) : null,
     codeUnavailable: true,
+    contestTitle: raw.contest_title,
+    contestRank: raw.contest_rank,
+    contestRule: raw.contest_type ? mapRule(raw.contest_type) : undefined,
+    contestPhase: raw.contest_progress ? mapPhase(raw.contest_progress) : undefined,
+    hackOf: raw.hack_of,
+    hackSuccess: raw.hack_success,
   }
 }
 
@@ -469,7 +529,10 @@ function mapSubmissionDetail(d: RawSubmissionDetail): Submission {
   const failed = testcases.find((t) => t.verdict !== 'Accepted')
   let verdict = base.verdict
   if (verdict !== 'Pending' && verdict !== 'Judging') {
-    if (d.submission.result_error) verdict = /compile/i.test(d.submission.result_error) ? 'CompileError' : 'RuntimeError'
+    if (d.submission.result_error) {
+      if (/judgement failed/i.test(d.submission.result_error)) verdict = 'JudgementFailed'
+      else verdict = /compile/i.test(d.submission.result_error) ? 'CompileError' : 'RuntimeError'
+    }
     else if (failed) verdict = failed.verdict
     else if (testcases.length > 0) verdict = 'Accepted'
   }
@@ -479,19 +542,60 @@ function mapSubmissionDetail(d: RawSubmissionDetail): Submission {
     language: language || base.language,
     testcases,
     verdict,
-    codeUnavailable: d.content === null,
+    codeUnavailable: d.content == null,
     detailsXml: d.details,
+    finalResultDetailsXml: d.final_result_details,
+    detailsFaded: d.details_faded ?? false,
+    detailBlocks: parseInfoBlocks(d.details),
+    finalDetailBlocks: parseInfoBlocks(d.final_result_details),
+    hackOf: d.hack?.of ?? base.hackOf,
+    hackSuccess: d.hack?.success ?? base.hackSuccess,
+    canRejudge: d.can_rejudge ?? false,
+    canCancelScore: d.can_cancel_score ?? d.submission.can_cancel_score ?? false,
+    canDelete: d.can_delete ?? false,
+    canHack: d.can_hack ?? false,
   }
 }
 
-function mapPhase(progress: RawContestItem['cur_progress']): ContestPhase {
+function parseInfoBlocks(xml: string | null | undefined): SubmissionDetailBlock[] {
+  if (!xml) return []
+  const doc = new DOMParser().parseFromString(xml, 'text/xml')
+  if (doc.getElementsByTagName('parsererror').length > 0) return []
+  return Array.from(doc.getElementsByTagName('info-block')).map((el) => ({
+    title: el.getAttribute('title') ?? '',
+    size: el.hasAttribute('size') ? Number(el.getAttribute('size')) : undefined,
+    error: el.getAttribute('error'),
+    content: el.textContent ?? '',
+  }))
+}
+
+function mapPhase(progress: string): ContestPhase {
   if (progress === 'in_progress') return 'running'
   if (progress === 'not_started') return 'upcoming'
+  if (progress === 'pending_publish') return 'pending_publish'
   return 'finished'
 }
 
 function mapRule(type: string): ContestRule {
-  return type === 'ACM' || type === 'IOI' ? type : 'OI'
+  return type === 'ACM' || type === 'IOI' || type === 'AFC' ? type : 'OI'
+}
+
+function normalizeStatusFilter(status: SubmissionListParams['status']): string | undefined {
+  if (status === 'Waiting') return 'waiting'
+  if (status === 'Judging') return 'judging'
+  return status
+}
+
+function mapContestQuestion(q: RawContestQuestion): ContestQuestion {
+  return {
+    id: q.id,
+    username: q.username,
+    content: q.content,
+    answer: q.answer,
+    postTime: q.post_time,
+    replyTime: q.reply_time,
+    hidden: q.is_hidden,
+  }
 }
 
 function mapContestItem(c: RawContestItem): Contest {
@@ -511,6 +615,8 @@ function mapContestItem(c: RawContestItem): Contest {
     announcements: [],
     lastMin: c.last_min,
     registered: c.has_registered,
+    managers: c.managers,
+    groups: c.groups,
     zan: c.zan,
     myZan: c.my_zan,
     zanMulti: c.zan_multi,
@@ -531,6 +637,8 @@ function mapContestObject(c: RawContestObject): Contest {
     problems: [],
     participantCount: 0,
     rated: c.rated?.enabled === true,
+    ratedForced: c.rated?.forced === true,
+    viewer: c.viewer ? { regularManage: c.viewer.regular_manage, admin: c.viewer.admin } : undefined,
     announcements: [],
     lastMin: c.last_min,
     registered: c.registered,
@@ -552,7 +660,7 @@ function mapStandings(raw: RawStandings, contest: Contest): StandingsRow[] {
       const solved = cell.score > 0
       return {
         problemId: p.problem_id,
-        attempts: solved ? 1 : 0,
+        attempts: cell.attempts ?? (solved ? 1 : 0),
         solvedAtMin: contest.rule === 'ACM' && solved ? Math.round(cell.time / 60) : null,
         score: cell.score,
         time: cell.time,
@@ -613,7 +721,7 @@ function mapAnnouncement(a: RawAnnouncement): Announcement {
     titleEn: a.title,
     date: a.post_time.slice(0, 10),
     pinned: a.level > 0,
-    poster: a.poster,
+    poster: a.author ?? a.poster,
   }
 }
 
@@ -651,6 +759,7 @@ function mapSessionUser(me: RawMe): SessionUser | null {
     unreadMessages: me.user.unread_messages,
     unreadSystemMessages: me.user.unread_system_messages,
     groups: me.user.groups,
+    selectedGroup: me.selected_group,
   }
 }
 
@@ -701,9 +810,22 @@ export const realApi: ApiClient = {
     return mapProblemDetail(data)
   },
 
-  async contests(): Promise<Contest[]> {
+  async contests(): Promise<ContestListData> {
     const data = await get<RawContestList>('/api/contests', { active_page: 1, finished_page: 1, size: 100 })
-    return [...(data.active?.items ?? []), ...(data.finished?.items ?? [])].map(mapContestItem)
+    const active = (data.active?.items ?? []).map(mapContestItem)
+    const finished = (data.finished?.items ?? []).map(mapContestItem)
+    return {
+      active: { items: active, total: data.active?.total ?? active.length },
+      finished: { items: finished, total: data.finished?.total ?? finished.length },
+      items: [...active, ...finished],
+      countdown: data.countdown
+        ? { contestId: data.countdown.contest_id, name: data.countdown.name, restSeconds: data.countdown.rest_second }
+        : null,
+      viewer: {
+        admin: data.viewer?.admin === true,
+        canCreate: data.viewer?.can_create === true,
+      },
+    }
   },
 
   async contest(id: number): Promise<ContestDetailData> {
@@ -738,6 +860,11 @@ export const realApi: ApiClient = {
       standings,
       standingsError,
       canAsk: dashboard.can_ask,
+      myIsRated: dashboard.my_is_rated,
+      myAsks: (dashboard.my_asks ?? []).map(mapContestQuestion),
+      publicAsks: dashboard.public_asks
+        ? { items: dashboard.public_asks.items.map(mapContestQuestion), total: dashboard.public_asks.total }
+        : undefined,
     }
   },
 
@@ -849,9 +976,12 @@ export const realApi: ApiClient = {
       page: params.page ?? 1,
       size: params.size ?? 100,
       problem_id: params.problemId,
+      contest_id: params.contestId,
       submitter: params.submitter,
+      min_score: params.minScore,
+      max_score: params.maxScore,
       language: params.language,
-      status: params.status,
+      status: normalizeStatusFilter(params.status),
     })
     return { items: (data.items ?? []).map(mapSubmission), total: data.total ?? 0 }
   },
@@ -863,13 +993,35 @@ export const realApi: ApiClient = {
 
   async createSubmission(input: CreateSubmissionInput): Promise<number> {
     const form = new FormData()
-    const key = `answer_${input.itemName}`
-    form.append(`${key}_upload_type`, 'editor')
-    form.append(`${key}_editor`, input.code)
-    form.append(`${key}_language`, input.language)
-    const query = input.contestId ? `?contest_id=${input.contestId}` : ''
+    const parts = input.parts ?? [{ name: input.itemName, type: 'source code' as const, editor: input.code, language: input.language }]
+    for (const part of parts) {
+      const key = part.type === 'text' && part.field ? part.field : `answer_${part.name}`
+      form.append(`${key}_upload_type`, part.file ? 'file' : 'editor')
+      form.append(`${key}_editor`, part.editor ?? '')
+      if (part.file) form.append(`${key}_file`, part.file, part.file.name)
+      if (part.type === 'source code') form.append(`${key}_language`, part.language ?? input.language)
+    }
+    const query = input.contestId ? `?contest_id=${encodeURIComponent(String(input.contestId))}` : ''
     const result = await postForm<{ submission_id: number }>(`/api/problems/${input.problemId}/submissions${query}`, form)
     return result.submission_id
+  },
+
+  async createCustomTest(input: { problemId: number; parts: SubmissionPartInput[]; contestId?: number | null }): Promise<number> {
+    const form = new FormData()
+    for (const part of input.parts) {
+      const key = part.type === 'text' && part.field ? part.field : `custom_test_${part.name}`
+      form.append(`${key}_upload_type`, part.file ? 'file' : 'editor')
+      form.append(`${key}_editor`, part.editor ?? '')
+      if (part.file) form.append(`${key}_file`, part.file, part.file.name)
+      if (part.type === 'source code') form.append(`${key}_language`, part.language ?? '')
+    }
+    const query = input.contestId ? `?contest_id=${encodeURIComponent(String(input.contestId))}` : ''
+    const result = await postForm<{ custom_test_id: number }>(`/api/problems/${input.problemId}/custom-tests${query}`, form)
+    return result.custom_test_id
+  },
+
+  async customTestStatus(problemId: number, testId: number): Promise<CustomTestStatus> {
+    return get<CustomTestStatus>(`/api/problems/${problemId}/custom-tests/${testId}`)
   },
 
   async submissionStatus(ids: number[]): Promise<SubmissionStatus[]> {
