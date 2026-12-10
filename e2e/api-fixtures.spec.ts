@@ -15,6 +15,7 @@ const ME = {
     unread_messages: 0,
     unread_system_messages: 0,
     groups: [],
+    selected_group: 'all_group',
     card: null,
   },
 }
@@ -44,6 +45,7 @@ const EMPTY_CONTESTS = {
   active: { items: [], total: 0 },
   finished: { items: [], total: 0 },
   countdown: null,
+  viewer: { admin: false, can_create: false },
 }
 
 const HOME = {
@@ -76,6 +78,8 @@ const PROBLEMS = {
       ac_num: 70,
       submit_num: 100,
       zan: 0,
+      zan_multi: false,
+      my_zan: 0,
       tags: ['math'],
       my_best_ac_submission_id: null,
     },
@@ -85,6 +89,8 @@ const PROBLEMS = {
       ac_num: 40,
       submit_num: 100,
       zan: 0,
+      zan_multi: false,
+      my_zan: 0,
       tags: ['dp'],
       my_best_ac_submission_id: null,
     },
@@ -115,6 +121,8 @@ const SUBMISSIONS = {
       judge_time: '2026-10-24 10:00:02',
       hack_of: null,
       hack_success: null,
+      contest_type: null,
+      contest_progress: null,
     },
     {
       id: 9002,
@@ -134,6 +142,8 @@ const SUBMISSIONS = {
       judge_time: '2026-10-24 09:00:02',
       hack_of: null,
       hack_success: null,
+      contest_type: null,
+      contest_progress: null,
     },
   ],
 }
