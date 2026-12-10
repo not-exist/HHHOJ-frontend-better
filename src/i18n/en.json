@@ -121,7 +121,15 @@
     "backToProblems": "Back to problems",
     "notFound": "Problem not found",
     "resetCode": "Reset template",
-    "editHint": "Ctrl + Enter to submit"
+    "editHint": "Ctrl + Enter to submit",
+    "sourceCode": "Source code",
+    "useEditor": "Editor",
+    "uploadFile": "Upload file",
+    "fileRequired": "Choose a file",
+    "codeRequired": "Enter content",
+    "customTest": "Custom test",
+    "runCustomTest": "Run custom test",
+    "detailsFaded": "Some details are hidden while the contest is running"
   },
   "status": {
     "title": "Submission Status",
@@ -153,7 +161,11 @@
     "noSubmissions": "No submissions match the filters",
     "copyCode": "Copy code",
     "copied": "Copied",
-    "myLatest": "My latest submission"
+    "myLatest": "My latest submission",
+    "minScore": "Min score",
+    "maxScore": "Max score",
+    "modalDetails": "Details",
+    "finalDetails": "Final result details"
   },
   "verdict": {
     "Accepted": "Accepted",
@@ -162,6 +174,8 @@
     "MemoryLimitExceeded": "Memory Limit Exceeded",
     "RuntimeError": "Runtime Error",
     "CompileError": "Compile Error",
+    "JudgementFailed": "Judgement Failed",
+    "Cancelled": "Cancelled",
     "Judging": "Judging",
     "Pending": "Pending",
     "AcceptedShort": "AC",
@@ -170,6 +184,8 @@
     "MemoryLimitExceededShort": "MLE",
     "RuntimeErrorShort": "RE",
     "CompileErrorShort": "CE",
+    "JudgementFailedShort": "JF",
+    "CancelledShort": "X",
     "JudgingShort": "Judging",
     "PendingShort": "Pending"
   },
@@ -178,9 +194,11 @@
     "running": "Running",
     "upcoming": "Upcoming",
     "finished": "Finished",
+    "pendingPublish": "Pending publish",
     "ruleACM": "ACM rules",
     "ruleOI": "OI rules",
     "ruleIOI": "IOI rules",
+    "ruleAFC": "AFC rules",
     "start": "Starts",
     "end": "Ends",
     "duration": "Duration",

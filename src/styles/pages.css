@@ -555,3 +555,85 @@
     display: none;
   }
 }
+
+/* ---------------- 最新提交筛选与窄屏状态 ---------------- */
+.score-filter {
+  min-width: 5.5rem;
+}
+.detail-hint + .detail-hint {
+  margin-top: 0.1rem;
+}
+
+@media (max-width: 72rem) {
+  .status-filter {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .status-filter > :first-child,
+  .status-filter > :nth-child(2) {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 48rem) {
+  .container {
+    width: min(var(--content-w), calc(100% - 2rem));
+  }
+  .page-main {
+    padding-top: calc(var(--nav-h) + var(--nav-gap) + 0.7rem);
+  }
+  .status-filter {
+    grid-template-columns: 1fr 1fr;
+  }
+  .status-filter > :first-child,
+  .status-filter > :nth-child(2) {
+    grid-column: span 2;
+  }
+  .contest-card {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    padding: 0.95rem;
+  }
+  .contest-card > .grow {
+    flex-basis: calc(100% - 4.2rem);
+  }
+  .contest-card > .grow + div {
+    flex: 1 1 auto;
+    margin-left: 4.2rem;
+    text-align: left !important;
+  }
+  .contest-card > svg {
+    margin-left: auto;
+    align-self: center;
+  }
+  .contest-hero {
+    padding: 1.1rem;
+  }
+  .requirement-language {
+    width: 100%;
+    margin-left: 0;
+  }
+  .requirement-language .select {
+    flex: 1;
+  }
+}
+
+@media (max-width: 34rem) {
+  .status-filter {
+    grid-template-columns: 1fr;
+  }
+  .status-filter > :first-child,
+  .status-filter > :nth-child(2) {
+    grid-column: auto;
+  }
+  .status-filter .btn {
+    width: 100%;
+  }
+  .auth-card {
+    padding-inline: 1.2rem;
+  }
+  .requirement-actions,
+  .requirement-actions .btn {
+    width: 100%;
+  }
+}
